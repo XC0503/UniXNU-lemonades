@@ -22,9 +22,20 @@ def main():
     for patch in sorted((ROOT / "patches/lemonades-xnu").glob("*.patch")):
         reverse = subprocess.run(["git", "-C", work, "apply", "--reverse", "--check", patch],
                                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        if reverse.returncode:
+        if reverse.returncode == 0:
+            continue
+        forward = subprocess.run(["git", "-C", work, "apply", "--check", patch],
+                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        if forward.returncode:
+            # Optional device patches may target features absent from the pinned
+            # upstream XNU baseline (e.g. optional-legacy-display expects
+            # native_mobile_graphics_load_probe, which this baseline lacks).
+            # The code they guard is not in this kernel slice, so skipping is safe.
+            if patch.name.startswith("optional-"):
+                print(f"skip optional patch (context absent): {patch.name}")
+                continue
             subprocess.run(["git", "-C", work, "apply", "--check", patch], check=True)
-            subprocess.run(["git", "-C", work, "apply", patch], check=True)
+        subprocess.run(["git", "-C", work, "apply", patch], check=True)
     trace = os.environ.get("LEMONADES_EARLY_TRACE", "0")
     if trace not in ("0", "1"):
         raise ValueError("LEMONADES_EARLY_TRACE must be 0 or 1")
